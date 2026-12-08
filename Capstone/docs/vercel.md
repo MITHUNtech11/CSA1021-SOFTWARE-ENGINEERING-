@@ -15,7 +15,7 @@ If the dashboard stays disconnected, check the gateway status in Render and comp
 
 To roll back, restore a known working Vercel deployment and its compatible gateway revision in Render. Restarting the gateway ends active analysis. Keep one gateway instance and one Uvicorn worker for this version.
 
-The current release uses Vercel CLI for frontend deployments. From the linked `Capstone/client` directory on the release branch, run `npx vercel deploy --prod` after the checks pass. Render follows gateway changes on the release branch automatically.
+Both Vercel and Render deploy automatically from the `deploy/esportecho-vercel` branch once Vercel is configured with Root Directory `Capstone/client`, the Vite preset, and Production Branch `deploy/esportecho-vercel`. Keep `main` free from overwriting Vercel production by ensuring `Production Branch` is set to `deploy/esportecho-vercel` in Vercel project settings. If deploying manually via Vercel CLI with `Root Directory` set to `Capstone/client`, build and deploy with `npx vercel build --prod` and `npx vercel deploy --prebuilt --prod` (or deploy from the repository root) rather than uploading `Capstone/client` directly.
 
 If YouTube rate-limits HUD extraction, the gateway waits 15 minutes before allowing another YouTube analysis attempt. The start endpoint returns HTTP 503 and a `Retry-After` header during this interval. **Watch only** opens the embedded broadcast. Reference videos can still be attached to the replay, and the synthetic HUD remains available.
 
