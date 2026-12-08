@@ -13,3 +13,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .vercel/
+*.mp4
+*.mkv
+*.webm
+*.mov

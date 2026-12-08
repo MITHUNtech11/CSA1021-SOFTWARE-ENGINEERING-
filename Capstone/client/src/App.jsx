@@ -37,6 +37,7 @@ export default function App() {
   const [view, setView] = useState(currentView);
   const [broadcastVisited, setBroadcastVisited] = useState(() => currentView() === 'broadcast');
   const [preferredSpeed, setPreferredSpeed] = useState(null);
+  const [isBrowserBroadcasting, setIsBrowserBroadcasting] = useState(false);
   const heading = useRef(null);
 
   useEffect(() => {
@@ -70,7 +71,7 @@ export default function App() {
         event.preventDefault();
         heading.current?.focus();
       }}>Skip to main content</a>
-      <Header view={view} isConnected={isConnected} isLiveBroadcasting={isLiveBroadcasting} />
+      <Header view={view} isConnected={isConnected} isLiveBroadcasting={isLiveBroadcasting || isBrowserBroadcasting} />
       <main id="main-content" className="workspace-main">
         <div className="workspace-content">
           <div className="page-heading">
@@ -129,7 +130,8 @@ export default function App() {
                   <LiveHUDOverlay active={view === 'broadcast'} isConnected={isConnected} isLiveBroadcasting={isLiveBroadcasting} sourceType={liveSourceType}
                     videoId={liveVideoId} analysisSeconds={liveAnalysisSeconds}
                     liveHudState={liveHudState} liveWinProbability={liveWinProbability} liveInflectionEvents={liveInflectionEvents}
-                    onStartLive={startLiveAnalysis} onStopLive={stopLiveAnalysis} />
+                    onStartLive={startLiveAnalysis} onStopLive={stopLiveAnalysis}
+                    onBrowserBroadcastingChange={setIsBrowserBroadcasting} />
                   <MatchVideoPlayer active={view === 'broadcast'} isConnected={isConnected} activeVideo={activeVideo} onAnalyzeYouTube={analyzeYouTubeVideo} />
                 </div>
               </Suspense>

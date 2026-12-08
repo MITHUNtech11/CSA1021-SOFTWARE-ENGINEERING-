@@ -287,7 +287,7 @@ h1[tabindex="-1"]:focus { outline: none; }
 .segmented-control { display: inline-flex; background: var(--inset); padding: 3px; border: 1px solid var(--border); border-radius: 8px; gap: 3px; margin-bottom: 12px; }
 .segmented-control button { min-height: 34px; padding: 0 9px; font-size: 12px; color: var(--muted); border-radius: 6px; font-weight: 650; }
 .segmented-control button[aria-pressed="true"] { color: #e9ddff; background: #302642; }
-.youtube-player iframe, .reference-content video { display: block; margin-top: 13px; width: min(100%, 820px); aspect-ratio: 16 / 9; background: #080910; border: 1px solid var(--border); border-radius: 9px; }
+.youtube-player iframe, .reference-content video, .broadcast-player video { display: block; margin-top: 13px; width: min(100%, 820px); aspect-ratio: 16 / 9; background: #080910; border: 1px solid var(--border); border-radius: 9px; }
 .reference-caption { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
 .reference-caption a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 
@@ -297,7 +297,13 @@ h1[tabindex="-1"]:focus { outline: none; }
 .broadcast-player { min-width: 0; }
 .broadcast-player-heading { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .broadcast-player-heading h3 { font-size: 14px; font-weight: 750; }
-.broadcast-player .youtube-player iframe { width: 100%; margin-top: 7px; }
+.broadcast-player .youtube-player iframe, .broadcast-player video { width: 100%; margin-top: 7px; }
+.local-file-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 36px; }
+.scan-progress { margin-top: 12px; display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--inset); }
+.scan-progress-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scan-progress-track { height: 6px; border-radius: 999px; background: #232637; overflow: hidden; }
+.scan-progress-fill { height: 100%; background: var(--accent); transition: width 120ms linear; }
+.event-time-button { background: transparent; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .broadcast-player > .subtle { margin-top: 6px; }
 .with-video .hud-results, .with-video .panel-empty { margin-top: 0; }
 .with-video .hud-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
