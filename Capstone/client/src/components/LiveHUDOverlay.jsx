@@ -4,6 +4,7 @@ import YouTubePlayer, { getYouTubeVideoId } from './YouTubePlayer';
 import DownloadAnalytics from './DownloadAnalytics';
 import { formatElapsed } from '../analytics';
 import {
+  buildVideoAnalyticsReport,
   createVideoHudSampler,
   evaluateHudTransition,
   predictWinProbability,
@@ -36,7 +37,7 @@ const INITIAL_BROWSER_SESSION = {
 export default function LiveHUDOverlay({
   active, isConnected, isLiveBroadcasting, sourceType, videoId, analysisSeconds,
   liveHudState, liveWinProbability, liveInflectionEvents, onStartLive, onStopLive,
-  onBrowserBroadcastingChange,
+  onBrowserBroadcastingChange, onVideoAnalysisChange,
 }) {
   const [source, setSource] = useState('LOCAL_FILE');
   const [scanMode, setScanMode] = useState('FAST');
@@ -56,6 +57,7 @@ export default function LiveHUDOverlay({
   const isBrowserRunningRef = useRef(false);
   const prevHudRef = useRef(null);
   const prevProbRef = useRef(0.5);
+  const realtimeSamplesRef = useRef([]);
 
   const isLocalFile = source === 'LOCAL_FILE';
   const isDemo = source === 'SYNTHETIC';
@@ -124,6 +126,14 @@ export default function LiveHUDOverlay({
     );
     prevHudRef.current = hudState;
     prevProbRef.current = probability.round_blue;
+    realtimeSamplesRef.current.push({
+      analysisSeconds: seconds,
+      hudState,
+      winProbability: probability,
+      events,
+    });
+    const report = buildVideoAnalyticsReport(realtimeSamplesRef.current, localFile?.name || 'Local video');
+    onVideoAnalysisChange?.(report);
 
     setBrowserSession((prev) => ({
       ...prev,
@@ -136,7 +146,7 @@ export default function LiveHUDOverlay({
         : prev.inflectionEvents,
       error: null,
     }));
-  }, [stopBrowserAnalysis]);
+  }, [localFile?.name, onVideoAnalysisChange, stopBrowserAnalysis]);
 
   function previewYouTube() {
     const id = getYouTubeVideoId(input);
@@ -152,6 +162,8 @@ export default function LiveHUDOverlay({
     setInputError(null);
     setActiveMode('browser');
     setBrowserSession(INITIAL_BROWSER_SESSION);
+    realtimeSamplesRef.current = [];
+    onVideoAnalysisChange?.(null);
     setLocalFile({ name: file.name, url: URL.createObjectURL(file) });
     event.target.value = '';
   }
@@ -191,6 +203,8 @@ export default function LiveHUDOverlay({
       scanAbortRef.current?.abort();
       prevHudRef.current = null;
       prevProbRef.current = 0.5;
+      realtimeSamplesRef.current = [];
+      onVideoAnalysisChange?.(null);
       isBrowserRunningRef.current = true;
       setBrowserSession({ ...INITIAL_BROWSER_SESSION, isRunning: true });
 
@@ -201,9 +215,11 @@ export default function LiveHUDOverlay({
         try {
           await scanVideoFile({
             src: localFile.url,
+            fileName: localFile.name,
             stepSeconds: modeConfig.stepSeconds,
             signal: controller.signal,
             onProgress: (progress) => {
+              onVideoAnalysisChange?.(progress.report);
               setBrowserSession((prev) => ({
                 ...prev,
                 isRunning: true,
@@ -409,7 +425,9 @@ export default function LiveHUDOverlay({
               {!browserSession.isRunning && (
                 <button type="button" className="ui-button" onClick={() => {
                   setLocalFile(null);
+                  realtimeSamplesRef.current = [];
                   setBrowserSession(INITIAL_BROWSER_SESSION);
+                  onVideoAnalysisChange?.(null);
                 }}>Clear video</button>
               )}
             </div>

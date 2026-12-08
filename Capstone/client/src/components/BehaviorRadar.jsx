@@ -2,9 +2,9 @@ import React from 'react';
 import { Compass } from 'lucide-react';
 import { teamBehavior } from '../analytics';
 
-export default function BehaviorRadar({ currentTick, blueName = "Sentinels", redName = "Fnatic" }) {
-  const blue = teamBehavior(currentTick?.blue_team);
-  const red = teamBehavior(currentTick?.red_team);
+export default function BehaviorRadar({ currentTick, blueName = "Sentinels", redName = "Fnatic", mode = "replay" }) {
+  const blue = teamBehavior(currentTick?.blue_team, mode);
+  const red = teamBehavior(currentTick?.red_team, mode);
   const axes = Object.entries(blue).map(([label, blueVal]) => ({ label, blueVal, redVal: red[label] }));
 
   const size = 260;
@@ -29,7 +29,7 @@ export default function BehaviorRadar({ currentTick, blueName = "Sentinels", red
   return (
     <section className="panel behavior-panel" aria-label="Team behavior">
       <header className="panel-heading">
-        <div><h2><Compass size={17} aria-hidden="true" /> Team behavior</h2><p>Normalized replay metrics</p></div>
+        <div><h2><Compass size={17} aria-hidden="true" /> Team behavior</h2><p>{mode === 'video' ? 'Normalized HUD metrics from video' : 'Normalized replay metrics'}</p></div>
       </header>
       {!currentTick ? <p className="empty-copy">Play a round to compare the teams.</p> : <>
       <div className="behavior-chart">

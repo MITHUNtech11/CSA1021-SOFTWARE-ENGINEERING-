@@ -3,6 +3,9 @@ import test from 'node:test';
 import {
   analyzeHudFrameData,
   buildScanTimestamps,
+  buildVideoAnalyticsReport,
+  detectCusumChangePoints,
+  detectPeltSegments,
   evaluateHudTransition,
   isAgentCropAlive,
   isSpikePlantedCrop,
@@ -92,4 +95,52 @@ test('buildScanTimestamps steps cleanly across long durations', () => {
   assert.deepEqual(buildScanTimestamps(0, 3), []);
   assert.deepEqual(buildScanTimestamps(10, 3), [0, 3, 6, 9]);
   assert.equal(buildScanTimestamps(2041.7, 3).length, 681);
+});
+
+test('detectCusumChangePoints, detectPeltSegments, and buildVideoAnalyticsReport produce Analysis dashboard data', () => {
+  const series = [0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85];
+  const segments = detectPeltSegments(series, { penalty: 0.08, minSize: 3 });
+  assert.deepEqual(segments, [6]);
+
+  const cps = detectCusumChangePoints(series, { allowanceK: 0.3, thresholdH: 1.5 });
+  assert.ok(cps.length >= 1);
+  assert.equal(cps[0].algorithm, 'CUSUM');
+
+  const samples = series.map((prob, i) => {
+    const blueAlive = prob > 0.5 ? 5 : 2;
+    const redAlive = prob > 0.5 ? 2 : 5;
+    const prev = i > 0 ? (series[i - 1] > 0.5 ? 5 : 2) : blueAlive;
+    const events = i === 6 ? [{
+      inflection_type: 'MAN_ADVANTAGE_SWING',
+      description: 'Man Advantage Surge: BLUE eliminated multiple opponents (5v2).',
+      impact_score: 0.65,
+      favored_team: 'BLUE',
+      round_win_prob_blue: prob,
+      timestamp: '2026-12-08T00:00:00Z',
+      analysis_seconds: i * 3,
+    }] : [];
+    return {
+      analysisSeconds: i * 3,
+      hudState: {
+        alive_blue: blueAlive,
+        alive_red: redAlive,
+        alive_diff: blueAlive - redAlive,
+        spike_planted: i >= 6 && i <= 8,
+        is_clutch_scenario: false,
+        clutch_player_side: null,
+      },
+      winProbability: { round_blue: prob, round_red: Number((1 - prob).toFixed(3)) },
+      events: prev !== blueAlive ? events : events,
+    };
+  });
+
+  const report = buildVideoAnalyticsReport(samples, 'Sentinals_vs_fnatic.mp4');
+  assert.equal(report.videoName, 'Sentinals_vs_fnatic.mp4');
+  assert.equal(report.samplesCount, 12);
+  assert.equal(report.ticks.length, 12);
+  assert.equal(report.predictions.length, 12);
+  assert.deepEqual(report.peltSegments, [6]);
+  assert.equal(report.predictions[6].is_inflection_point, true);
+  assert.equal(report.predictions[6].inflection_category, 'MAN_ADVANTAGE_SWING');
+  assert.equal(report.spikePlants, 1);
 });

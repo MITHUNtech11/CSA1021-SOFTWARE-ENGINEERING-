@@ -6,7 +6,24 @@ export const teamMetrics = [
   ['Clutches', 'barons'],
 ];
 
-export function teamBehavior(team) {
+export const videoMetrics = [
+  ['Eliminations', 'total_kills'],
+  ['Opening picks', 'dragons'],
+  ['Clutches', 'barons'],
+  ['Advantage rate (%)', 'turrets_destroyed'],
+  ['Avg survival (%)', 'vision_score'],
+];
+
+export function teamBehavior(team, mode = 'replay') {
+  if (mode === 'video') {
+    return {
+      Eliminations: Math.min(1, (team?.eliminations ?? 0) / Math.max(1, team?.maxEliminations || 25)),
+      'Man Advantage': team?.advantageRate ?? 0,
+      Objectives: Math.min(1, (team?.objectiveEvents ?? 0) / Math.max(1, team?.maxObjectives || 10)),
+      Survival: team?.survivalRate ?? 0,
+      Clutches: Math.min(1, (team?.clutches ?? 0) / Math.max(1, team?.maxClutches || 5)),
+    };
+  }
   const sites = team?.turrets_destroyed ?? 0;
   return {
     Aggression: Math.min(1, 0.2 + (team?.total_kills ?? 0) * 0.04),

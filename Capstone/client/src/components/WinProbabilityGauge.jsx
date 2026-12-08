@@ -1,6 +1,7 @@
 import { Gauge } from 'lucide-react';
 
-export default function WinProbabilityGauge({ latestPrediction, blueName, redName }) {
+export default function WinProbabilityGauge({ latestPrediction, blueName, redName, mode = 'replay' }) {
+  const isVideo = mode === 'video';
   const blue = latestPrediction && Math.round(latestPrediction.win_probability_blue * 100);
   const red = latestPrediction && 100 - blue;
   const momentum = latestPrediction?.momentum_score;
@@ -10,7 +11,7 @@ export default function WinProbabilityGauge({ latestPrediction, blueName, redNam
   return (
     <section className="panel outlook-panel" aria-label="Win outlook">
       <header className="panel-heading">
-        <div><h2><Gauge size={17} aria-hidden="true" /> Win outlook</h2><p>Estimate from replay telemetry</p></div>
+        <div><h2><Gauge size={17} aria-hidden="true" /> Win outlook</h2><p>{isVideo ? 'Estimate from scanned video HUD' : 'Estimate from replay telemetry'}</p></div>
       </header>
       <div className="outlook-values">
         <div><span>{blueName}</span><strong>{latestPrediction ? `${blue}%` : '—'}</strong></div>

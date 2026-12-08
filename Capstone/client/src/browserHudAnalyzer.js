@@ -332,7 +332,274 @@ function seekVideoTo(video, targetTime, signal) {
   });
 }
 
-export async function scanVideoFile({ src, stepSeconds = 3, onProgress, signal }) {
+export function detectCusumChangePoints(values, { allowanceK = 0.5, thresholdH = 2.5 } = {}) {
+  if (!values.length) return [];
+  const mean = values.reduce((acc, v) => acc + v, 0) / values.length;
+  const variance = values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / values.length;
+  const std = Math.max(Math.sqrt(variance), 1e-4);
+
+  let sPlus = 0;
+  let sMinus = 0;
+  const records = [];
+
+  for (let seq = 0; seq < values.length; seq += 1) {
+    const z = (values[seq] - mean) / std;
+    sPlus = Math.max(0, sPlus + z - allowanceK);
+    sMinus = Math.max(0, sMinus - z - allowanceK);
+
+    if (sPlus > thresholdH) {
+      const confidence = Math.min(0.99, 1 - Math.exp(-sPlus / thresholdH));
+      records.push({
+        tick_sequence: seq,
+        algorithm: 'CUSUM',
+        change_type: 'CUSUM_MOMENTUM_SURGE',
+        score: round3(sPlus),
+        confidence: round3(confidence),
+      });
+      sPlus = 0;
+    } else if (sMinus > thresholdH) {
+      const confidence = Math.min(0.99, 1 - Math.exp(-sMinus / thresholdH));
+      records.push({
+        tick_sequence: seq,
+        algorithm: 'CUSUM',
+        change_type: 'CUSUM_MOMENTUM_COLLAPSE',
+        score: round3(sMinus),
+        confidence: round3(confidence),
+      });
+      sMinus = 0;
+    }
+  }
+  return records;
+}
+
+export function detectPeltSegments(values, { penalty = 0.08, minSize = 3 } = {}) {
+  const n = values.length;
+  if (n < 2 * minSize) return [];
+
+  const mean = values.reduce((acc, v) => acc + v, 0) / n;
+  const sums = new Float64Array(n + 1);
+  const squares = new Float64Array(n + 1);
+  for (let i = 0; i < n; i += 1) {
+    const c = values[i] - mean;
+    sums[i + 1] = sums[i] + c;
+    squares[i + 1] = squares[i] + c * c;
+  }
+
+  const costs = new Float64Array(n + 1).fill(Infinity);
+  costs[0] = -penalty;
+  const previous = new Int32Array(n + 1);
+  const candidates = new Map();
+
+  for (let end = minSize; end <= n; end += 1) {
+    const start = end - minSize;
+    if (Number.isFinite(costs[start])) candidates.set(start, n + 1);
+    for (const [key, expires] of candidates.entries()) {
+      if (expires <= end) candidates.delete(key);
+    }
+
+    let bestStart = 0;
+    let bestCost = Infinity;
+    const unpenalizedByStart = [];
+    for (const s of candidates.keys()) {
+      const len = end - s;
+      const segCost = squares[end] - squares[s] - ((sums[end] - sums[s]) ** 2) / len;
+      const unpenalized = costs[s] + Math.max(0, segCost);
+      unpenalizedByStart.push([s, unpenalized]);
+      if (unpenalized < bestCost) {
+        bestCost = unpenalized;
+        bestStart = s;
+      }
+    }
+
+    costs[end] = bestCost + penalty;
+    previous[end] = bestStart;
+
+    for (const [s, unpenalized] of unpenalizedByStart) {
+      if (unpenalized > costs[end] + 1e-9) {
+        candidates.set(s, Math.min(candidates.get(s), end + minSize));
+      }
+    }
+  }
+
+  const boundaries = [];
+  let cursor = previous[n];
+  while (cursor > 0) {
+    boundaries.push(cursor);
+    cursor = previous[cursor];
+  }
+  return boundaries.reverse();
+}
+
+export function buildVideoAnalyticsReport(samples, videoName = 'Local video') {
+  if (!samples || !samples.length) return null;
+
+  const targetBuckets = 32;
+  const bucketSize = Math.max(1, Math.ceil(samples.length / targetBuckets));
+  const windows = [];
+
+  let blueElims = 0;
+  let redElims = 0;
+  let blueOpenings = 0;
+  let redOpenings = 0;
+  let blueClutches = 0;
+  let redClutches = 0;
+  let spikePlants = 0;
+  let blueAdvFrames = 0;
+  let redAdvFrames = 0;
+  let blueAliveSum = 0;
+  let redAliveSum = 0;
+  let prevSampleHud = null;
+
+  for (let start = 0; start < samples.length; start += bucketSize) {
+    const slice = samples.slice(start, start + bucketSize);
+    let probBlueSum = 0;
+    let aliveDiffSum = 0;
+    const windowEvents = [];
+
+    for (const sample of slice) {
+      const { hudState, winProbability, events } = sample;
+      probBlueSum += winProbability.round_blue;
+      aliveDiffSum += hudState.alive_diff;
+      blueAliveSum += hudState.alive_blue;
+      redAliveSum += hudState.alive_red;
+      if (hudState.alive_diff > 0) blueAdvFrames += 1;
+      else if (hudState.alive_diff < 0) redAdvFrames += 1;
+
+      if (prevSampleHud) {
+        const isFullReset = hudState.alive_blue === 5 && hudState.alive_red === 5;
+        if (!isFullReset) {
+          if (hudState.alive_red < prevSampleHud.alive_red) {
+            blueElims += prevSampleHud.alive_red - hudState.alive_red;
+          }
+          if (hudState.alive_blue < prevSampleHud.alive_blue) {
+            redElims += prevSampleHud.alive_blue - hudState.alive_blue;
+          }
+        }
+        if (!prevSampleHud.spike_planted && hudState.spike_planted) {
+          spikePlants += 1;
+        }
+        if (!prevSampleHud.is_clutch_scenario && hudState.is_clutch_scenario) {
+          if (hudState.clutch_player_side === 'BLUE') blueClutches += 1;
+          else if (hudState.clutch_player_side === 'RED') redClutches += 1;
+        }
+      }
+      prevSampleHud = hudState;
+
+      for (const ev of events || []) {
+        windowEvents.push(ev);
+        if (ev.inflection_type === 'OPENING_PICK') {
+          if (ev.favored_team === 'BLUE') blueOpenings += 1;
+          else redOpenings += 1;
+        }
+      }
+    }
+
+    const totalSamplesSoFar = Math.min(samples.length, start + slice.length);
+    const avgProbBlue = round3(probBlueSum / slice.length);
+    const avgProbRed = round3(1 - avgProbBlue);
+    const avgAliveDiff = Number((aliveDiffSum / slice.length).toFixed(2));
+    const momentum = Number(clamp((avgProbBlue - 0.5) * 2, -1, 1).toFixed(2));
+    const startSec = slice[0].analysisSeconds;
+    const endSec = slice[slice.length - 1].analysisSeconds;
+    const topEvent = windowEvents.reduce(
+      (best, ev) => (!best || ev.impact_score > best.impact_score ? ev : best),
+      null,
+    );
+
+    const maxElims = Math.max(1, blueElims, redElims);
+    const maxObjectives = Math.max(1, blueOpenings + blueClutches, redOpenings + redClutches + spikePlants);
+    const maxClutches = Math.max(1, blueClutches, redClutches);
+
+    windows.push({
+      seq: windows.length,
+      startSec,
+      endSec,
+      avgProbBlue,
+      avgProbRed,
+      avgAliveDiff,
+      momentum,
+      topEvent,
+      windowEvents,
+      blueTeam: {
+        team_name: 'Blue side',
+        total_gold: blueAdvFrames,
+        total_kills: blueElims,
+        turrets_destroyed: totalSamplesSoFar ? Math.round((blueAdvFrames / totalSamplesSoFar) * 100) : 0,
+        dragons: blueOpenings,
+        barons: blueClutches,
+        vision_score: totalSamplesSoFar ? Math.round((blueAliveSum / (totalSamplesSoFar * 5)) * 100) : 0,
+        eliminations: blueElims,
+        maxEliminations: maxElims,
+        advantageRate: totalSamplesSoFar ? blueAdvFrames / totalSamplesSoFar : 0,
+        objectiveEvents: blueOpenings + blueClutches,
+        maxObjectives,
+        survivalRate: totalSamplesSoFar ? blueAliveSum / (totalSamplesSoFar * 5) : 0,
+        clutches: blueClutches,
+        maxClutches,
+      },
+      redTeam: {
+        team_name: 'Red side',
+        total_gold: redAdvFrames,
+        total_kills: redElims,
+        turrets_destroyed: totalSamplesSoFar ? Math.round((redAdvFrames / totalSamplesSoFar) * 100) : 0,
+        dragons: redOpenings,
+        barons: redClutches,
+        vision_score: totalSamplesSoFar ? Math.round((redAliveSum / (totalSamplesSoFar * 5)) * 100) : 0,
+        eliminations: redElims,
+        maxEliminations: maxElims,
+        advantageRate: totalSamplesSoFar ? redAdvFrames / totalSamplesSoFar : 0,
+        objectiveEvents: redOpenings + redClutches + spikePlants,
+        maxObjectives,
+        survivalRate: totalSamplesSoFar ? redAliveSum / (totalSamplesSoFar * 5) : 0,
+        clutches: redClutches,
+        maxClutches,
+      },
+    });
+  }
+
+  const ticks = windows.map((w) => ({
+    match_id: videoName,
+    sequence_id: w.seq,
+    start_time_seconds: w.startSec,
+    game_time_seconds: w.endSec,
+    gold_diff: Math.round(w.avgAliveDiff * 1000),
+    alive_diff: w.avgAliveDiff,
+    blue_team: w.blueTeam,
+    red_team: w.redTeam,
+  }));
+
+  const predictions = windows.map((w) => ({
+    tick_sequence: w.seq,
+    game_time_seconds: w.endSec,
+    win_probability_blue: w.avgProbBlue,
+    win_probability_red: w.avgProbRed,
+    momentum_score: w.momentum,
+    is_inflection_point: Boolean(w.topEvent),
+    inflection_category: w.topEvent?.inflection_type || null,
+    turning_point_impact_score: w.topEvent?.impact_score ?? 0,
+    explanation: w.topEvent?.description || '',
+  }));
+
+  const probSeries = windows.map((w) => w.avgProbBlue);
+  const changePoints = detectCusumChangePoints(probSeries);
+  const peltSegments = detectPeltSegments(probSeries);
+
+  return {
+    videoName,
+    samplesCount: samples.length,
+    spikePlants,
+    ticks,
+    predictions,
+    changePoints,
+    peltSegments,
+    totalRounds: windows.length,
+    processedRounds: windows.length,
+    blueName: 'Blue side',
+    redName: 'Red side',
+  };
+}
+
+export async function scanVideoFile({ src, fileName = 'Local video', stepSeconds = 3, onProgress, signal }) {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
@@ -343,6 +610,7 @@ export async function scanVideoFile({ src, stepSeconds = 3, onProgress, signal }
   let prevHud = null;
   let prevProb = 0.5;
   let events = [];
+  const samples = [];
   let lastEmit = 0;
 
   try {
@@ -362,13 +630,19 @@ export async function scanVideoFile({ src, stepSeconds = 3, onProgress, signal }
       const newEvents = evaluateHudTransition(prevHud, hudState, prevProb, probability.round_blue, timestamp);
       prevHud = hudState;
       prevProb = probability.round_blue;
+      samples.push({
+        analysisSeconds: timestamp,
+        hudState,
+        winProbability: probability,
+        events: newEvents,
+      });
       if (newEvents.length) {
         events = [...newEvents.slice().reverse(), ...events].slice(0, 500);
       }
 
       const now = performance.now();
       const isLast = i === timestamps.length - 1;
-      if (isLast || newEvents.length > 0 || now - lastEmit >= 120) {
+      if (isLast || newEvents.length > 0 || now - lastEmit >= 150) {
         lastEmit = now;
         onProgress?.({
           analysisSeconds: timestamp,
@@ -378,6 +652,7 @@ export async function scanVideoFile({ src, stepSeconds = 3, onProgress, signal }
           hudState,
           winProbability: probability,
           inflectionEvents: events,
+          report: buildVideoAnalyticsReport(samples, fileName),
         });
       }
     }
